@@ -1,0 +1,15 @@
+# Compilation
+*.o
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+# IDE
+.settings/
+.metadata/
+*.launch
+# Python
+__pycache__/
+*.pyc
+gesture_data.db
