@@ -1,79 +1,78 @@
-# Reconnaissance de gestes en temps réel – TMG39931 + STM32F411
+Real-time Hand Gesture Recognition – TMG39931 + STM32F411
+An infrared gesture sensor (TMG39931), read over I2C by an STM32F411 Nucleo board, recognizes four contactless hand gestures (up, down, left, right).
+The result is sent to a PC, by cable (UART2) or wirelessly (Zigbee/XBee on UART1), where a Python interface displays it and records it.
 
-Un capteur de gestes infrarouge (TMG39931) lu en I2C par une carte STM32F411 Nucleo reconnaît quatre gestes de la main sans contact (haut, bas, gauche, droite). Le résultat part vers un PC, par câble (UART2) ou sans fil (Zigbee/XBee sur UART1), où une interface Python l'affiche et l'enregistre.
+Project carried out at ENIB (2025-2026), in a pair: Anouar El Bouzaidi and Ali Yassine. Supervisor: Mikael Guégan.
 
-Projet réalisé à l'ENIB (2025-2026), en binôme : Anouar El Bouzaidi et Ali Yassine. Encadrant : Mikael Guégan.
+My contribution
+I was responsible for the embedded part: STM32 development in its IDE, the hand-gesture recognition algorithm with noise and false-gesture handling, checking the I2C frames between the sensor and the STM32 with a logic analyser, and checking the data sent from the STM32 to the PC over UART or Zigbee. My partner built the Python interface and the SQLite recording.
 
-```
-Geste (main) -> TMG39931 --I2C--> STM32F411 --UART2 (câble, 115200)--> PC (IHM Python)
-                                    \--UART1 (XBee Zigbee, 9600)--> PC (IHM Python)
-```
+Gesture (hand) -> TMG39931 --I2C--> STM32F411 --UART2 (cable, 115200)--> PC (Python interface)
+                                       \--UART1 (XBee Zigbee, 9600)--> PC (Python interface)
+Hardware
+STM32F411 Nucleo board
+TMG39931 sensor (gestures and proximity, I2C address 0x39)
+XBee/Zigbee modules and USB-Zigbee adapter (FTDI chip)
+Windows PC with Python 3
+How it works
+The sensor. Four photodiodes (up, down, left, right) measure the infrared light reflected by the hand. Successive samples are stored in an internal 32-level FIFO.
 
-## Matériel
+Initialization. The firmware switches the sensor off (ENABLE = 0x00), sets the wait time, the pulses, the gain and the entry/exit thresholds of gesture mode, then activates everything (ENABLE = 0x4D, GCONF4 = 0x02). The list of registers used is in docs/tableau_registres_tmg39931_gesture.pdf.
 
-- Carte STM32F411 Nucleo
-- Capteur TMG39931 (gestes et proximité, adresse I2C 0x39)
-- Modules XBee/Zigbee et adaptateur USB-Zigbee (puce FTDI)
-- PC sous Windows avec Python 3
+Detection. When the FIFO contains data, the firmware reads all available packets. It keeps the first and the last valid packets, then computes the variation of (up − down) and (left − right) between the two. The axis that varies the most and exceeds the threshold gives the direction.
 
-## Comment ça marche
+Serial output. One line per valid gesture, for example:
 
-**Le capteur.** Quatre photodiodes (haut, bas, gauche, droite) mesurent la lumière infrarouge réfléchie par la main. Les échantillons successifs sont stockés dans une FIFO interne de 32 niveaux.
-
-**L'initialisation.** Le firmware coupe le capteur (`ENABLE = 0x00`), règle le temps d'attente, les impulsions, le gain et les seuils d'entrée et de sortie du mode geste, puis active le tout (`ENABLE = 0x4D`, `GCONF4 = 0x02`). La liste des registres utilisés est dans [`docs/tableau_registres_tmg39931_gesture.pdf`](docs/tableau_registres_tmg39931_gesture.pdf).
-
-**La détection.** Quand la FIFO contient des données, le firmware lit tous les paquets disponibles. Il garde le premier et le dernier paquet valides, puis calcule la variation de (haut − bas) et de (gauche − droite) entre les deux. L'axe qui varie le plus et dépasse le seuil donne la direction.
-
-**La sortie série.** Une ligne par geste valide, par exemple :
-
-```
 GSTATUS=0x01 GFLVL=0x0F PDATA=0x13 -> FIFO
 FIRST U=7E D=3C L=74 R=66 | LAST U=5F D=80 L=50 R=8B | DIR=DOWN
-```
+Difficulties encountered
+Problem
 
-## Difficultés rencontrées
+Solution
 
-| Problème | Solution |
-|---|---|
-| Mesures bruitées : paquets vides, saturés (0xFF) ou trop faibles faussaient la détection | Fonction `is_valid_packet()` qui ignore les paquets non fiables avant tout calcul |
-| Faux positifs : de petits mouvements donnaient une mauvaise direction | Seuil relevé de 15 à 30, et au moins 2 paquets valides exigés |
-| Adaptateur USB-Zigbee (FTDI) en erreur « Code 10 », port COM inutilisable | Installation manuelle du pilote FTDI VCP, réinitialisation du périphérique, changement de port COM |
+Noisy measurements: empty, saturated (0xFF) or too weak packets distorted the detection
 
-## Interface PC (Python / Tkinter)
+is_valid_packet() function that ignores unreliable packets before any calculation
 
-- Lecture série en temps réel (choix du port et de la vitesse)
-- Direction détectée et valeurs brutes du capteur (GSTATUS, GFLVL, PDATA, U, D, L, R)
-- Enregistrement de chaque geste dans une base SQLite, avec export CSV
-- Graphiques : chronologie des gestes et répartition par direction
-- Thème clair et sombre
+False positives: small movements gave a wrong direction
 
-| Tableau de bord | Chronologie des gestes |
-|---|---|
-| ![Tableau de bord](docs/images/ihm_dashboard_clair.jpg) | ![Chronologie](docs/images/ihm_chronologie.jpg) |
+Threshold raised from 15 to 30, and at least 2 valid packets required
 
-Un exemple de données enregistrées (1 448 gestes, du 31 mai au 15 juin 2026) est dans [`data/historique_gestes.csv`](data/historique_gestes.csv).
+USB-Zigbee adapter (FTDI) with "Code 10" error, COM port unusable
 
-## Utilisation
+Manual installation of the FTDI VCP driver, device reset, COM port change
 
-**Firmware.** Le code est dans `firmware/main.c`. Il a été compilé avec `arm-none-eabi-gcc` dans le projet modèle fourni à l'ENIB pour la Nucleo F411 (pilotes HAL, fichiers de démarrage, Makefile). Ce modèle n'est pas inclus ici. Pour tester, remplacez le `main.c` du modèle par celui-ci. Mettre `ZIGBEE_TEST` à 1 teste seulement la liaison Zigbee.
+PC interface (Python / Tkinter)
+Real-time serial reading (port and speed selection)
+Detected direction and raw sensor values (GSTATUS, GFLVL, PDATA, U, D, L, R)
+Recording of each gesture in an SQLite database, with CSV export
+Charts: gesture timeline and distribution by direction
+Light and dark theme
+Dashboard
 
-**Interface.**
+Gesture timeline
 
-```bash
+!Dashboard
+
+!Timeline
+
+An example of recorded data (1,448 gestures, from 31 May to 15 June 2026) is in data/historique_gestes.csv.
+
+Usage
+Firmware. The code is in firmware/main.c. It was compiled with arm-none-eabi-gcc in the template project provided at ENIB for the Nucleo F411 (HAL drivers, startup files, Makefile). This template is not included here. To test it, replace the template's main.c with this one. Setting ZIGBEE_TEST to 1 tests only the Zigbee link.
+
+Interface.
+
 cd ihm
 pip install -r requirements.txt
 python ihm.py
-```
+Choose the COM port and the speed (115200 for UART2, 9600 for Zigbee) and click "Connecter".
 
-Choisissez le port COM, la vitesse (115200 pour l'UART2, 9600 pour le Zigbee) et cliquez sur « Connecter ».
+Future improvements
+Diagonal or combined gestures
+Automatic offset calibration (GOFFSET) depending on the environment
+Commands from the PC to the board
+Web or mobile interface
+Sensor documentation
+TMG39931 datasheet: available on the manufacturer's website (ams-OSRAM).
 
-## Pour aller plus loin
-
-- Gestes diagonaux ou combinés
-- Calibration automatique des offsets (GOFFSET) selon l'environnement
-- Commandes du PC vers la carte
-- Interface web ou mobile
-
-## Documentation du capteur
-
-Datasheet du TMG39931 : à télécharger sur le site du fabricant (ams-OSRAM).
